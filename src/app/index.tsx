@@ -1,98 +1,200 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useRef, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useHarness } from '@/harness';
+import { Button, Card, CardContent, Separator, Text, Textarea, useUiTheme } from '@/ui';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+export default function ChatScreen() {
+  const { colors } = useUiTheme();
+  const { providers, conversation, setProviderId, clearConversation, sendMessage } =
+    useHarness();
+  const [draft, setDraft] = useState('');
+  const listRef = useRef<FlatList>(null);
+
+  const selected = providers.find((p) => p.id === conversation.providerId);
+
+  async function onSend() {
+    const content = draft;
+    setDraft('');
+    await sendMessage(content);
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    });
   }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={8}>
+        <View style={styles.header}>
+          <Text variant="h3">Chat</Text>
+          <Text variant="muted">
+            In-session only — cleared when the app restarts.
+          </Text>
+          <View style={styles.providerRow}>
+            {providers.length === 0 ? (
+              <Text variant="muted">Add a provider in Settings to start.</Text>
+            ) : (
+              providers.map((provider) => {
+                const active = provider.id === conversation.providerId;
+                return (
+                  <Pressable
+                    key={provider.id}
+                    onPress={() => setProviderId(provider.id)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primary : colors.secondary,
+                        borderColor: colors.border,
+                      },
+                    ]}>
+                    <Text
+                      style={{
+                        color: active ? colors.primaryForeground : colors.secondaryForeground,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}>
+                      {provider.name}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+          {selected ? (
+            <Text variant="small">
+              Model: {selected.defaultModel} · {selected.kind}
+            </Text>
+          ) : null}
+        </View>
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+        <Separator />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+        <FlatList
+          ref={listRef}
+          data={conversation.messages}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <Text variant="muted" style={styles.empty}>
+              Send a message to begin the conversation.
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <Card
+              style={[
+                styles.bubble,
+                {
+                  alignSelf: item.role === 'user' ? 'flex-end' : 'flex-start',
+                  backgroundColor: item.role === 'user' ? colors.primary : colors.card,
+                },
+              ]}>
+              <CardContent style={styles.bubbleContent}>
+                <Text
+                  style={{
+                    color:
+                      item.role === 'user' ? colors.primaryForeground : colors.cardForeground,
+                  }}>
+                  {item.content}
+                </Text>
+              </CardContent>
+            </Card>
+          )}
+        />
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+        {conversation.error ? (
+          <Text style={[styles.error, { color: colors.destructive }]}>
+            {conversation.error}
+          </Text>
+        ) : null}
+
+        <View style={[styles.composer, { borderTopColor: colors.border }]}>
+          <Textarea
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Message…"
+            editable={!conversation.isSending}
+            style={styles.composerInput}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+          <View style={styles.composerActions}>
+            <Button variant="ghost" size="sm" onPress={clearConversation}>
+              Clear
+            </Button>
+            <Button
+              size="sm"
+              loading={conversation.isSending}
+              disabled={!draft.trim() || !conversation.providerId}
+              onPress={() => void onSend()}>
+              Send
+            </Button>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
+  safe: { flex: 1 },
+  flex: { flex: 1 },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  providerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  chip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  listContent: {
+    padding: 16,
+    gap: 10,
+    flexGrow: 1,
   },
-  title: {
+  empty: {
     textAlign: 'center',
+    marginTop: 48,
   },
-  code: {
-    textTransform: 'uppercase',
+  bubble: {
+    maxWidth: '88%',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  bubbleContent: {
+    paddingTop: 12,
+  },
+  error: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    fontSize: 13,
+  },
+  composer: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    padding: 12,
+    gap: 8,
+  },
+  composerInput: {
+    minHeight: 72,
+  },
+  composerActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
   },
 });
